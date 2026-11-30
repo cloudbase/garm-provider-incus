@@ -20,8 +20,8 @@ github.com/buger/jsonparser
 # github.com/cespare/xxhash/v2 v2.3.0
 ## explicit; go 1.11
 github.com/cespare/xxhash/v2
-# github.com/cloudbase/garm-provider-common v0.1.10
-## explicit; go 1.25.0
+# github.com/cloudbase/garm-provider-common v0.1.11
+## explicit; go 1.26.0
 github.com/cloudbase/garm-provider-common/cloudconfig
 github.com/cloudbase/garm-provider-common/defaults
 github.com/cloudbase/garm-provider-common/errors
