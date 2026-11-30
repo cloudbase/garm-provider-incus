@@ -99,8 +99,8 @@ github.com/klauspost/pgzip
 # github.com/kr/fs v0.1.0
 ## explicit
 github.com/kr/fs
-# github.com/lxc/incus/v7 v7.6.0
-## explicit; go 1.26.9
+# github.com/lxc/incus/v7 v7.7.0
+## explicit; go 1.26.10
 github.com/lxc/incus/v7/client
 github.com/lxc/incus/v7/internal/io
 github.com/lxc/incus/v7/internal/linux
@@ -129,7 +129,7 @@ github.com/mattn/go-isatty
 # github.com/minio/sio v0.5.1
 ## explicit; go 1.24.0
 github.com/minio/sio
-# github.com/moby/sys/user v0.5.0
+# github.com/moby/sys/user v0.5.1
 ## explicit; go 1.24
 github.com/moby/sys/user
 # github.com/moby/sys/userns v0.2.1
@@ -189,7 +189,7 @@ github.com/pb33f/ordered-map/v2
 # github.com/pkg/errors v0.9.1
 ## explicit
 github.com/pkg/errors
-# github.com/pkg/sftp v1.13.12
+# github.com/pkg/sftp v1.13.13
 ## explicit; go 1.25.0
 github.com/pkg/sftp
 github.com/pkg/sftp/internal/encoding/ssh/filexfer
@@ -240,7 +240,7 @@ github.com/xeipuuv/gojsonreference
 # github.com/xeipuuv/gojsonschema v1.2.0
 ## explicit
 github.com/xeipuuv/gojsonschema
-# github.com/zitadel/oidc/v3 v3.52.0
+# github.com/zitadel/oidc/v3 v3.53.0
 ## explicit; go 1.26.0
 github.com/zitadel/oidc/v3/internal/otel
 github.com/zitadel/oidc/v3/pkg/client
