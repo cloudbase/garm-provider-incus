@@ -312,6 +312,24 @@ func (r *ProtocolIncus) GetStoragePoolVolumeState(pool string, volType string, n
 	return &state, nil
 }
 
+// GetStoragePoolVolumeSnapshotState returns a StorageVolumeState entry for the provided volume snapshot.
+func (r *ProtocolIncus) GetStoragePoolVolumeSnapshotState(pool string, volumeType string, volumeName string, snapshotName string) (*api.StorageVolumeState, error) {
+	err := r.CheckExtension("storage_volume_snapshot_state")
+	if err != nil {
+		return nil, err
+	}
+
+	// Fetch the raw value
+	state := api.StorageVolumeState{}
+	path := fmt.Sprintf("/storage-pools/%s/volumes/%s/%s/snapshots/%s/state", url.PathEscape(pool), url.PathEscape(volumeType), url.PathEscape(volumeName), url.PathEscape(snapshotName))
+	_, err = r.queryStruct("GET", path, nil, "", &state)
+	if err != nil {
+		return nil, err
+	}
+
+	return &state, nil
+}
+
 // CreateStoragePoolVolume defines a new storage volume.
 func (r *ProtocolIncus) CreateStoragePoolVolume(pool string, volume api.StorageVolumesPost) error {
 	if !r.HasExtension("storage") {
@@ -1086,7 +1104,7 @@ func (r *ProtocolIncus) GetStorageVolumeBackupFile(pool string, volName string, 
 	defer close(doneCh)
 
 	if response.StatusCode != http.StatusOK {
-		_, _, err := incusParseResponse(response)
+		_, _, err := r.parseResponse(response)
 		if err != nil {
 			return nil, err
 		}
@@ -1158,7 +1176,7 @@ func (r *ProtocolIncus) CreateStorageVolumeBackupStream(pool string, volName str
 	defer close(doneCh)
 
 	if response.StatusCode != http.StatusOK {
-		_, _, err = incusParseResponse(response)
+		_, _, err = r.parseResponse(response)
 		if err != nil {
 			return err
 		}
@@ -1231,7 +1249,7 @@ func (r *ProtocolIncus) CreateStoragePoolVolumeFromISO(pool string, args Storage
 	defer logger.WarnOnError(resp.Body.Close, "Failed to close response body")
 
 	// Handle errors.
-	response, _, err := incusParseResponse(resp)
+	response, _, err := r.parseResponse(resp)
 	if err != nil {
 		return nil, err
 	}
@@ -1252,8 +1270,36 @@ func (r *ProtocolIncus) CreateStoragePoolVolumeFromISO(pool string, args Storage
 	return &op, nil
 }
 
-// CreateStoragePoolVolumeFromBackup creates a custom volume from a backup file.
+// CreateStoragePoolVolumeFromBackup creates a custom volume from a backup file or a remote backup.
 func (r *ProtocolIncus) CreateStoragePoolVolumeFromBackup(pool string, args StorageVolumeBackupArgs) (Operation, error) {
+	if args.Source != nil {
+		if args.BackupFile != nil {
+			return nil, errors.New("Cannot specify both BackupFile and Source")
+		}
+
+		err := r.CheckExtension("storage_volume_backup_import")
+		if err != nil {
+			return nil, err
+		}
+
+		req := api.StorageVolumesPost{
+			Name: args.Name,
+			Type: "custom",
+			Source: api.StorageVolumeSource{
+				Type:   "backup",
+				Backup: args.Source,
+			},
+		}
+
+		path := fmt.Sprintf("/storage-pools/%s/volumes/custom", url.PathEscape(pool))
+		op, _, err := r.queryOperation("POST", path, req, "")
+		if err != nil {
+			return nil, err
+		}
+
+		return op, nil
+	}
+
 	if !r.HasExtension("custom_volume_backup") {
 		return nil, errors.New(`The server is missing the required "custom_volume_backup" API extension`)
 	}
@@ -1290,7 +1336,7 @@ func (r *ProtocolIncus) CreateStoragePoolVolumeFromBackup(pool string, args Stor
 	defer logger.WarnOnError(resp.Body.Close, "Failed to close response body")
 
 	// Handle errors.
-	response, _, err := incusParseResponse(resp)
+	response, _, err := r.parseResponse(resp)
 	if err != nil {
 		return nil, err
 	}
@@ -1400,7 +1446,7 @@ func (r *ProtocolIncus) GetStorageVolumeFile(pool string, volumeType string, vol
 
 	// Check the return value for a cleaner error
 	if resp.StatusCode != http.StatusOK {
-		_, _, err := incusParseResponse(resp)
+		_, _, err := r.parseResponse(resp)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1495,7 +1541,7 @@ func (r *ProtocolIncus) CreateStorageVolumeFile(pool string, volumeType string, 
 	}
 
 	// Check the return value for a cleaner error
-	_, _, err = incusParseResponse(resp)
+	_, _, err = r.parseResponse(resp)
 	if err != nil {
 		return err
 	}

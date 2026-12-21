@@ -174,6 +174,79 @@ cd $GOPATH/src/github.com/vbatts/go-mtree
 go build ./cmd/gomtree
 ```
 
+### The `oci` subcommand
+
+`gomtree oci` is provided by a separate executable, `gomtree-oci`.
+It is in its own Go module, under [`./oci`](./oci), so that its dependencies are not imposed on users of the library or of `gomtree`.
+
+```shell
+make build.oci
+```
+
+`gomtree oci <args>` runs the `gomtree-oci` that is in the same directory as `gomtree`, or else the first in `$PATH`, with the arguments unchanged.
+It can equally be run directly as `gomtree-oci <args>`.
+Building it needs Go 1.26 or later.
+
+`gomtree oci create` creates the specs of a container image, without unpacking it and without root.
+The image is either in a registry, or in an [OCI image layout](https://github.com/opencontainers/image-spec/blob/main/image-layout.md) on disk:
+
+```shell
+gomtree oci create -o ./specs registry.example/app:1.4
+gomtree oci create -o ./specs --platform linux/arm64 oci:./dir:1.4
+```
+
+The directory then has:
+
+- `rootfs.mtree.gz`, the root filesystem with all layers applied
+- `layer-0.mtree.gz` and so on, each layer as it is stored, with its whiteouts (`.wh.*`)
+- `rootfs.json` and `layers.json`, the manifests for storing these in a registry as artifacts that refer to the image
+
+For example, to check a directory against the image:
+
+```shell
+gunzip -k ./specs/rootfs.mtree.gz
+sudo gomtree validate -f ./specs/rootfs.mtree -p ./rootfs
+```
+
+`gomtree oci push` creates the same specs, and stores them next to the image as two [artifacts](https://github.com/opencontainers/image-spec/blob/main/manifest.md#guidelines-for-artifact-usage) that refer to it.
+The image itself does not change.
+
+```shell
+gomtree oci push registry.example/app:1.4
+gomtree oci push --platform linux/arm64 registry.example/app:1.4
+```
+
+If the image already has specs with the same keywords then nothing is pushed, unless `--force` is used.
+
+Registries without the [referrers API](https://github.com/opencontainers/distribution-spec/blob/main/spec.md#listing-referrers) list the artifacts in a tag like `sha256-<digest of the image>`, which clients have to update.
+If several clients push artifacts for the same image at the same time, then one can undo the change of another.
+`push` checks for this and tries again, but cannot rule it out.
+
+The other commands read these specs, so without the layers of the image:
+
+```shell
+# the whole spec, the entry for a path, or all that is below it
+gomtree oci show registry.example/app:1.4
+gomtree oci show registry.example/app:1.4 /etc/passwd
+gomtree oci show -r registry.example/app:1.4 /etc
+
+# which layers added, changed or removed a path
+gomtree oci history registry.example/app:1.4 /etc/passwd
+
+# the differences between two images, or between an image and a directory
+gomtree oci diff registry.example/app:1.4 registry.example/app:1.5
+sudo gomtree oci validate -p ./rootfs registry.example/app:1.4
+```
+
+If an image has no specs, and you cannot push these, then use `--create` to create them each time.
+The specs are only as trustworthy as whoever can push to the repository.
+
+`diff` and `validate` exit with 0 if there are no differences, 1 if there are, and 2 if there was an error.
+Unlike `gomtree validate`, missing and extra files count as differences.
+For the root filesystem of a running container, use `-x` to leave out what is mounted in it, such as `/proc`.
+
+For registries that need it, all of these use the credentials stored by `docker login`.
+
 ### Build for many OS/Arch
 
 ```shell

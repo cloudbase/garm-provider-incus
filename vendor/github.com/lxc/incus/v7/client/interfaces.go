@@ -404,6 +404,7 @@ type InstanceServer interface {
 	GetStoragePoolVolumeSnapshotNames(pool string, volumeType string, volumeName string) (names []string, err error)
 	GetStoragePoolVolumeSnapshots(pool string, volumeType string, volumeName string) (snapshots []api.StorageVolumeSnapshot, err error)
 	GetStoragePoolVolumeSnapshot(pool string, volumeType string, volumeName string, snapshotName string) (snapshot *api.StorageVolumeSnapshot, ETag string, err error)
+	GetStoragePoolVolumeSnapshotState(pool string, volumeType string, volumeName string, snapshotName string) (state *api.StorageVolumeState, err error)
 	RenameStoragePoolVolumeSnapshot(pool string, volumeType string, volumeName string, snapshotName string, snapshot api.StorageVolumeSnapshotPost) (op Operation, err error)
 	UpdateStoragePoolVolumeSnapshot(pool string, volumeType string, volumeName string, snapshotName string, volume api.StorageVolumeSnapshotPut, ETag string) (err error)
 
@@ -545,6 +546,9 @@ type ImageFileRequest struct {
 	// Path retriever for image delta downloads
 	// If set, it must return the path to the image file or an empty string if not available
 	DeltaSourceRetriever func(fingerprint string, file string) string
+
+	// Maximum downloaded and unpacked size of an OCI image (0 for no limit)
+	MaxUnpackedSize int64
 }
 
 // The ImageFileResponse struct is used as the response for image downloads.
@@ -560,6 +564,9 @@ type ImageFileResponse struct {
 
 	// Size of the rootfs file
 	RootfsSize int64
+
+	// SHA-256 of the downloaded files, when computed
+	Fingerprint string
 }
 
 // The ImageCopyArgs struct is used to pass additional options during image copy.
@@ -622,6 +629,10 @@ type StorageVolumeBackupArgs struct {
 
 	// Name to import backup as
 	Name string
+
+	// Remote backup to import instead of BackupFile
+	// API extension: storage_volume_backup_import
+	Source *api.BackupSource
 }
 
 // The InstanceBackupArgs struct is used when creating a instance from a backup.
@@ -640,6 +651,9 @@ type InstanceBackupArgs struct {
 
 	// Device overrides.
 	Devices []string
+
+	// Reset the instance volatile keys (volatile.uuid, MAC addresses, ...) like an instance copy.
+	Copy bool
 }
 
 // The InstanceCopyArgs struct is used to pass additional options during instance copy.
@@ -649,6 +663,9 @@ type InstanceCopyArgs struct {
 
 	// If set, the instance running state will be transferred (live migration)
 	Live bool
+
+	// If set, the instance is left paused on the source once the live migration completes.
+	KeepPaused bool
 
 	// If set, only the instance will copied, its snapshots won't
 	InstanceOnly bool
@@ -713,6 +730,9 @@ type InstanceExecArgs struct {
 
 	// Channel that will be closed when all data operations are done
 	DataDone chan bool
+
+	// Set before DataDone is closed if the command output couldn't be fully received
+	DataErr error
 }
 
 // The InstanceFileArgs struct is used to pass the various options for a instance file upload.

@@ -245,6 +245,9 @@ func incusDownloadImage(fingerprint string, uri string, userAgent string, do fun
 	defer close(doneCh)
 
 	if response.StatusCode != http.StatusOK {
+		// Only an error message is expected, bound it.
+		response.Body = http.MaxBytesReader(nil, response.Body, 1024*1024)
+
 		_, _, err := incusParseResponse(response)
 		if err != nil {
 			return nil, err
@@ -339,6 +342,8 @@ func incusDownloadImage(fingerprint string, uri string, userAgent string, do fun
 			return nil, fmt.Errorf("Image fingerprint doesn't match. Got %s expected %s", hash, fingerprint)
 		}
 
+		resp.Fingerprint = hash
+
 		return &resp, nil
 	}
 
@@ -367,6 +372,8 @@ func incusDownloadImage(fingerprint string, uri string, userAgent string, do fun
 	if imageType != "oci" && !strings.HasPrefix(hash, fingerprint) {
 		return nil, fmt.Errorf("Image fingerprint doesn't match. Got %s expected %s", hash, fingerprint)
 	}
+
+	resp.Fingerprint = hash
 
 	return &resp, nil
 }
@@ -591,13 +598,15 @@ func (r *ProtocolIncus) CreateImage(image api.ImagesPost, args *ImageCreateArgs)
 	}
 
 	if len(image.Aliases) > 0 {
-		imgProfiles := url.Values{}
+		imgAliases := url.Values{}
 
 		for _, v := range image.Aliases {
-			imgProfiles.Add("alias", v.Name)
+			// Always send a description, even an empty one, so the server can pair it with its alias by order.
+			imgAliases.Add("alias", v.Name)
+			imgAliases.Add("description", v.Description)
 		}
 
-		req.Header.Set("X-Incus-aliases", imgProfiles.Encode())
+		req.Header.Set("X-Incus-aliases", imgAliases.Encode())
 	}
 
 	// Set the user agent
@@ -618,7 +627,7 @@ func (r *ProtocolIncus) CreateImage(image api.ImagesPost, args *ImageCreateArgs)
 	defer logger.WarnOnError(resp.Body.Close, "Failed to close response body")
 
 	// Handle errors
-	response, _, err := incusParseResponse(resp)
+	response, _, err := r.parseResponse(resp)
 	if err != nil {
 		return nil, err
 	}
@@ -684,6 +693,7 @@ func (r *ProtocolIncus) tryCopyImage(req api.ImagesPost, urls []string) (RemoteO
 			for _, entry := range req.Aliases {
 				alias := api.ImageAliasesPost{}
 				alias.Name = entry.Name
+				alias.Description = entry.Description
 				alias.Target = fingerprint
 
 				err := r.CreateImageAlias(alias)
@@ -861,6 +871,17 @@ func (r *ProtocolIncus) CopyImage(source ImageServer, image api.Image, args *Ima
 		}
 
 		resp, err := source.GetImageFile(image.Fingerprint, req)
+		if err != nil {
+			return nil, err
+		}
+
+		// Truncate down to size
+		err = metaFile.Truncate(resp.MetaSize)
+		if err != nil {
+			return nil, err
+		}
+
+		err = rootfsFile.Truncate(resp.RootfsSize)
 		if err != nil {
 			return nil, err
 		}

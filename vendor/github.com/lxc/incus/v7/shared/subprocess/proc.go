@@ -121,7 +121,20 @@ func (p *Process) matches() bool {
 	}
 
 	// Fall back to comparing the command line for files written by older versions.
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.PID))
+	// Read no more than a matching command line can hold (a full path and our arguments).
+	limit := int64(4096 + 1)
+	for _, arg := range p.Args {
+		limit += int64(len(arg) + 1)
+	}
+
+	f, err := os.Open(fmt.Sprintf("/proc/%d/cmdline", p.PID))
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return false
 	}
@@ -377,8 +390,10 @@ func (p *Process) Save(path string) error {
 
 	// Write to a temporary file and rename so a partial file is never imported.
 	tmpPath := path + ".tmp"
-	err = os.WriteFile(tmpPath, dat, 0o644)
+	err = writeFileSync(tmpPath, dat)
 	if err != nil {
+		_ = os.Remove(tmpPath)
+
 		return fmt.Errorf("Unable to write to file '%s': %w", tmpPath, err)
 	}
 
@@ -390,6 +405,28 @@ func (p *Process) Save(path string) error {
 	}
 
 	return nil
+}
+
+// writeFileSync writes the file and flushes it so a rename can't reach the disk ahead of the content.
+func writeFileSync(path string, dat []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	_, err = f.Write(dat)
+	if err != nil {
+		return err
+	}
+
+	err = f.Sync()
+	if err != nil {
+		return err
+	}
+
+	return f.Close()
 }
 
 // Signal will send a signal to the given process object given a signal value.
