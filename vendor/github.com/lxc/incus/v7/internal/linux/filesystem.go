@@ -107,7 +107,9 @@ func hasMountEntry(name string) int {
 			return -1
 		}
 
-		cleanPath := filepath.Clean(tokens[4])
+		// The kernel escapes space, tab, newline and backslash in mount points.
+		mountPath := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(tokens[4])
+		cleanPath := filepath.Clean(mountPath)
 		if cleanPath == actualPath {
 			return 1
 		}
@@ -251,8 +253,8 @@ func SetMountReadOnly(path string, readOnly bool) error {
 	return unix.Mount("", path, "", flags, "")
 }
 
-// GetAllXattr retrieves all extended attributes associated with a file, directory or symbolic link.
-func GetAllXattr(path string) (map[string]string, error) {
+// GetAllXattr retrieves all extended attributes of a file, directory or symbolic link (up to maxSize bytes in total).
+func GetAllXattr(path string, maxSize int) (map[string]string, error) {
 	xattrNames, err := xattr.LList(path)
 	if err != nil {
 		// Some filesystems don't support llistxattr() for various reasons.
@@ -264,11 +266,51 @@ func GetAllXattr(path string) (map[string]string, error) {
 		return nil, fmt.Errorf("Failed getting extended attributes from %q: %w", path, err)
 	}
 
+	size := 0
 	xattrs := make(map[string]string, len(xattrNames))
 	for _, xattrName := range xattrNames {
 		value, err := xattr.LGet(path, xattrName)
 		if err != nil {
 			return nil, fmt.Errorf("Failed getting %q extended attribute from %q: %w", xattrName, path, err)
+		}
+
+		size += len(xattrName) + len(value)
+		if size > maxSize {
+			return nil, fmt.Errorf("Extended attributes of %q exceed %d bytes", path, maxSize)
+		}
+
+		xattrs[xattrName] = string(value)
+	}
+
+	return xattrs, nil
+}
+
+// GetAllXattrFromFd returns all extended attributes of the inode referred to by fd, which should be
+// an O_PATH descriptor. Reading through /proc/self/fd avoids re-resolving the path.
+// It fails once the names and values add up to more than maxSize bytes.
+func GetAllXattrFromFd(fd int, maxSize int) (map[string]string, error) {
+	path := fmt.Sprintf("/proc/self/fd/%d", fd)
+
+	xattrNames, err := xattr.List(path)
+	if err != nil {
+		if errors.Is(err, unix.EOPNOTSUPP) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("Failed getting extended attributes: %w", err)
+	}
+
+	size := 0
+	xattrs := make(map[string]string, len(xattrNames))
+	for _, xattrName := range xattrNames {
+		value, err := xattr.Get(path, xattrName)
+		if err != nil {
+			return nil, fmt.Errorf("Failed getting %q extended attribute: %w", xattrName, err)
+		}
+
+		size += len(xattrName) + len(value)
+		if size > maxSize {
+			return nil, fmt.Errorf("Extended attributes exceed %d bytes", maxSize)
 		}
 
 		xattrs[xattrName] = string(value)
@@ -345,7 +387,7 @@ func MountNoSymlinkFollow(path string) (func() error, error) {
 
 	defer func() { _ = unix.Close(fd) }()
 
-	err = unix.MountSetattr(fd, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Attr_set: unix.MOUNT_ATTR_NOSYMFOLLOW})
+	err = unix.MountSetattr(fd, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Attr_set: unix.MOUNT_ATTR_NOSYMFOLLOW | unix.MOUNT_ATTR_NOSUID | unix.MOUNT_ATTR_NODEV})
 	if err != nil {
 		_ = unmount()
 		return nil, fmt.Errorf("Failed to set nosymfollow on %q: %w", path, err)
